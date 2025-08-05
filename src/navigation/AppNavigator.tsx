@@ -14,6 +14,7 @@ import DashboardScreen from '../screens/main/DashboardScreen';
 import CoursesScreen from '../screens/main/CoursesScreen';
 import MentorshipScreen from '../screens/main/MentorshipScreen';
 import PodcastsScreen from '../screens/main/PodcastsScreen';
+import CalendarScreen from '../screens/main/CalendarScreen';
 import ProfileScreen from '../screens/main/ProfileScreen';
 
 // Navigation Types
@@ -28,7 +29,7 @@ export type MainTabParamList = {
   Dashboard: undefined;
   Courses: undefined;
   Mentorship: undefined;
-  Podcasts: undefined;
+  Calendar: undefined;
   Profile: undefined;
 };
 
@@ -102,8 +103,8 @@ const MainTabNavigator: React.FC = () => {
         component={MentorshipScreen}
       />
       <Tab.Screen 
-        name="Podcasts" 
-        component={PodcastsScreen}
+        name="Calendar" 
+        component={CalendarScreen}
       />
       <Tab.Screen 
         name="Profile" 

@@ -296,10 +296,10 @@ const CoursesScreen: React.FC = () => {
               <View style={styles.emptyState}>
                 <Text style={[styles.emptyStateText, { color: theme.colors.textSecondary }]}>
                   No courses found for the selected filter.
-                </Text>
+        </Text>
               </View>
             )}
-          </ScrollView>
+      </ScrollView>
         </Animated.View>
       </LinearGradient>
     </View>

@@ -1,7 +1,6 @@
-import React, { useRef } from 'react';
+import React, { useRef, useEffect } from 'react';
 import {
   View,
-  Text,
   TouchableOpacity,
   StyleSheet,
   Animated,
@@ -11,6 +10,7 @@ import { useSelector } from 'react-redux';
 import { RootState } from '../../store';
 import LinearGradient from 'react-native-linear-gradient';
 import Icon from 'react-native-vector-icons/MaterialIcons';
+import ThemedText from '../common/ThemedText';
 
 const { width } = Dimensions.get('window');
 
@@ -22,13 +22,86 @@ interface TabBarProps {
 
 const CustomTabBar: React.FC<TabBarProps> = ({ state, descriptors, navigation }) => {
   const theme = useSelector((state: RootState) => state.theme.theme);
-  const animatedValues = state.routes.map(() => new Animated.Value(0));
-  const scaleValues = state.routes.map(() => new Animated.Value(1));
+  
+  // Animation values for each tab
+  const tabAnimations = state.routes.map(() => ({
+    scale: useRef(new Animated.Value(1)).current,
+    opacity: useRef(new Animated.Value(0.6)).current,
+    translateY: useRef(new Animated.Value(0)).current,
+  }));
+
+  // Background animation
+  const backgroundScale = useRef(new Animated.Value(0)).current;
+  const backgroundOpacity = useRef(new Animated.Value(0)).current;
+
+  useEffect(() => {
+    // Animate background on mount
+    Animated.parallel([
+      Animated.spring(backgroundScale, {
+        toValue: 1,
+        tension: 100,
+        friction: 8,
+        useNativeDriver: true,
+      }),
+      Animated.timing(backgroundOpacity, {
+        toValue: 1,
+        duration: 300,
+        useNativeDriver: true,
+      }),
+    ]).start();
+
+    // Animate active tab
+    const activeIndex = state.index;
+    tabAnimations.forEach((anim, index) => {
+      if (index === activeIndex) {
+        Animated.parallel([
+          Animated.spring(anim.scale, {
+            toValue: 1.1,
+            tension: 100,
+            friction: 8,
+            useNativeDriver: true,
+          }),
+          Animated.timing(anim.opacity, {
+            toValue: 1,
+            duration: 200,
+            useNativeDriver: true,
+          }),
+          Animated.spring(anim.translateY, {
+            toValue: -8,
+            tension: 100,
+            friction: 8,
+            useNativeDriver: true,
+          }),
+        ]).start();
+      } else {
+        Animated.parallel([
+          Animated.spring(anim.scale, {
+            toValue: 1,
+            tension: 100,
+            friction: 8,
+            useNativeDriver: true,
+          }),
+          Animated.timing(anim.opacity, {
+            toValue: 0.6,
+            duration: 200,
+            useNativeDriver: true,
+          }),
+          Animated.spring(anim.translateY, {
+            toValue: 0,
+            tension: 100,
+            friction: 8,
+            useNativeDriver: true,
+          }),
+        ]).start();
+      }
+    });
+  }, [state.index]);
 
   const tabConfig = [
     { name: 'Dashboard', icon: 'home', label: 'Home' },
-    { name: 'Courses', icon: 'book', label: 'Courses' },
-    { name: 'Mentorship', icon: 'mail', label: 'Inbox' },
+    { name: 'Courses', icon: 'school', label: 'Courses' },
+    { name: 'Mentorship', icon: 'person', label: 'Mentor' },
+    { name: 'Calendar', icon: 'calendar-today', label: 'Calendar' },
     { name: 'Profile', icon: 'person', label: 'Profile' },
   ];
 
@@ -42,39 +115,28 @@ const CustomTabBar: React.FC<TabBarProps> = ({ state, descriptors, navigation })
     if (!event.defaultPrevented) {
       navigation.navigate(route.name);
       
-      // Enhanced animation sequence
+      // Enhanced animation sequence for pressed tab
       Animated.sequence([
-        // Scale down
-        Animated.timing(scaleValues[index], {
-          toValue: 0.8,
+        // Quick scale down
+        Animated.timing(tabAnimations[index].scale, {
+          toValue: 0.9,
           duration: 100,
           useNativeDriver: true,
         }),
         // Scale up with bounce
-        Animated.spring(scaleValues[index], {
+        Animated.spring(tabAnimations[index].scale, {
           toValue: 1.1,
           tension: 100,
           friction: 8,
           useNativeDriver: true,
         }),
         // Return to normal
-        Animated.timing(scaleValues[index], {
+        Animated.timing(tabAnimations[index].scale, {
           toValue: 1,
           duration: 150,
           useNativeDriver: true,
         }),
       ]).start();
-
-      // Animate other tabs
-      state.routes.forEach((_: any, i: number) => {
-        if (i !== index) {
-          Animated.timing(animatedValues[i], {
-            toValue: 0,
-            duration: 200,
-            useNativeDriver: true,
-          }).start();
-        }
-      });
     }
   };
 
@@ -82,12 +144,7 @@ const CustomTabBar: React.FC<TabBarProps> = ({ state, descriptors, navigation })
     const { options } = descriptors[route.key];
     const isFocused = state.index === index;
     const tabConfigItem = tabConfig.find(tab => tab.name === route.name);
-
-    const scale = scaleValues[index];
-    const opacity = animatedValues[index].interpolate({
-      inputRange: [0, 1],
-      outputRange: [0.6, 1],
-    });
+    const anim = tabAnimations[index];
 
     return (
       <TouchableOpacity
@@ -100,28 +157,47 @@ const CustomTabBar: React.FC<TabBarProps> = ({ state, descriptors, navigation })
           style={[
             styles.tabContent,
             {
-              transform: [{ scale }],
-              opacity,
+              transform: [
+                { scale: anim.scale },
+                { translateY: anim.translateY },
+              ],
+              opacity: anim.opacity,
             },
           ]}
         >
           {isFocused ? (
             <View style={styles.activeTabContainer}>
-              <View style={styles.activeIconContainer}>
-                <Icon name={tabConfigItem?.icon} size={24} color="#2196F3" />
-              </View>
-              <Text style={[styles.activeLabel, { color: '#2196F3' }]}>
+              <LinearGradient
+                colors={[theme.colors.primary, theme.colors.accent]}
+                style={styles.activeIconContainer}
+                start={{ x: 0, y: 0 }}
+                end={{ x: 1, y: 1 }}
+              >
+                <Icon name={tabConfigItem?.icon} size={24} color={theme.colors.textInverse} />
+              </LinearGradient>
+              <ThemedText
+                variant="caption"
+                color="primary"
+                weight="bold"
+                align="center"
+                style={styles.activeLabel}
+              >
                 {tabConfigItem?.label}
-              </Text>
+              </ThemedText>
             </View>
           ) : (
             <View style={styles.inactiveTabContainer}>
-              <View style={styles.inactiveIconContainer}>
-                <Icon name={tabConfigItem?.icon} size={24} color="#666666" />
+              <View style={[styles.inactiveIconContainer, { backgroundColor: theme.colors.glass }]}>
+                <Icon name={tabConfigItem?.icon} size={24} color={theme.colors.textSecondary} />
               </View>
-              <Text style={[styles.inactiveLabel, { color: '#666666' }]}>
+              <ThemedText
+                variant="caption"
+                color="secondary"
+                align="center"
+                style={styles.inactiveLabel}
+              >
                 {tabConfigItem?.label}
-              </Text>
+              </ThemedText>
             </View>
           )}
         </Animated.View>
@@ -131,6 +207,19 @@ const CustomTabBar: React.FC<TabBarProps> = ({ state, descriptors, navigation })
 
   return (
     <View style={styles.container}>
+      {/* Floating Background */}
+      <Animated.View
+        style={[
+          styles.floatingBackground,
+          {
+            backgroundColor: theme.colors.surface,
+            transform: [{ scale: backgroundScale }],
+            opacity: backgroundOpacity,
+          },
+        ]}
+      />
+      
+      {/* Tab Bar Content */}
       <View style={styles.tabBarContainer}>
         {state.routes.map(renderTab)}
       </View>
@@ -144,16 +233,28 @@ const styles = StyleSheet.create({
     bottom: 0,
     left: 0,
     right: 0,
+    height: 100,
+    backgroundColor: 'transparent',
+  },
+  floatingBackground: {
+    position: 'absolute',
+    bottom: 20,
+    left: 20,
+    right: 20,
     height: 80,
-    backgroundColor: '#000000',
-    borderTopWidth: 1,
-    borderTopColor: '#333333',
+    borderRadius: 25,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 8 },
+    shadowOpacity: 0.15,
+    shadowRadius: 16,
+    elevation: 8,
   },
   tabBarContainer: {
     flex: 1,
     flexDirection: 'row',
     paddingHorizontal: 20,
-    paddingVertical: 10,
+    paddingVertical: 12,
+    paddingBottom: 32,
   },
   tabButton: {
     flex: 1,
@@ -174,44 +275,34 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   activeIconContainer: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
+    width: 48,
+    height: 48,
+    borderRadius: 24,
     alignItems: 'center',
     justifyContent: 'center',
-    marginBottom: 4,
+    marginBottom: 6,
+    shadowColor: '#FF6B35',
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.3,
+    shadowRadius: 8,
+    elevation: 6,
   },
   inactiveIconContainer: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
+    width: 48,
+    height: 48,
+    borderRadius: 24,
     alignItems: 'center',
     justifyContent: 'center',
-    marginBottom: 4,
-  },
-  activeIcon: {
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  inactiveIcon: {
-    alignItems: 'center',
-    justifyContent: 'center',
+    marginBottom: 6,
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.1)',
   },
   activeLabel: {
-    fontSize: 10,
-    fontWeight: '600',
+    fontSize: 11,
     marginTop: 2,
   },
   inactiveLabel: {
-    fontSize: 10,
-    fontWeight: '400',
-    marginTop: 2,
-  },
-  activeUnderline: {
-    width: 20,
-    height: 2,
-    backgroundColor: '#FF6B35',
-    borderRadius: 1,
+    fontSize: 11,
     marginTop: 2,
   },
 });
