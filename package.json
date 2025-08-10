@@ -1,5 +1,5 @@
 {
-  "name": "DetailsUniversityApp",
+  "name": "details-university-app",
   "version": "0.0.1",
   "private": true,
   "scripts": {
@@ -10,12 +10,17 @@
     "test": "jest"
   },
   "dependencies": {
+    "@react-native-async-storage/async-storage": "^2.2.0",
+    "@react-native-community/datetimepicker": "^8.4.4",
+    "@react-native-documents/picker": "^10.1.5",
     "@react-native/new-app-screen": "0.80.1",
     "@react-navigation/bottom-tabs": "^7.4.4",
     "@react-navigation/native": "^7.1.16",
     "@react-navigation/native-stack": "^7.3.23",
     "@react-navigation/stack": "^7.4.4",
     "@reduxjs/toolkit": "^2.8.2",
+    "@stripe/stripe-react-native": "^0.50.3",
+    "axios": "^1.11.0",
     "react": "19.1.0",
     "react-native": "0.80.1",
     "react-native-elements": "^3.4.3",
@@ -26,6 +31,7 @@
     "react-native-safe-area-context": "^5.5.2",
     "react-native-screens": "^4.13.1",
     "react-native-vector-icons": "^10.3.0",
+    "react-native-video": "^6.16.1",
     "react-native-worklets": "^0.4.1",
     "react-redux": "^9.2.0"
   },

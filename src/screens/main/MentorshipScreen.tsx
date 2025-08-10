@@ -1,117 +1,175 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   View,
   Text,
   ScrollView,
   StyleSheet,
   TouchableOpacity,
-  Alert,
+  RefreshControl,
 } from 'react-native';
 import { useSelector } from 'react-redux';
 import { RootState } from '../../store';
 import Button from '../../components/common/Button';
+import { useCustomDialog } from '../../hooks/useCustomDialog';
+import MentorshipBookingModal from '../../components/modals/MentorshipBookingModal';
+import { mentorshipAPI, MentorshipBooking } from '../../services/api';
 
 const MentorshipScreen: React.FC = () => {
   const theme = useSelector((state: RootState) => state.theme.theme);
-  const [selectedDate, setSelectedDate] = useState<string | null>(null);
+  const { showDialog, DialogComponent } = useCustomDialog();
+  
+  const [bookedSessions, setBookedSessions] = useState<MentorshipBooking[]>([]);
+  const [loading, setLoading] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
+  const [showBookingModal, setShowBookingModal] = useState(false);
 
-  // Mock data
-  const mockSlots = [
-    { id: '1', date: '2024-01-15', time: '10:00 AM', available: true },
-    { id: '2', date: '2024-01-15', time: '2:00 PM', available: true },
-    { id: '3', date: '2024-01-16', time: '11:00 AM', available: false },
-    { id: '4', date: '2024-01-16', time: '3:00 PM', available: true },
-  ];
+  useEffect(() => {
+    fetchMyBookings();
+  }, []);
 
-  const mockBookedSessions = [
-    {
-      id: '1',
-      date: '2024-01-10',
-      time: '2:00 PM',
-      mentor: 'John Smith',
-      topic: 'Paint Correction Techniques',
-      status: 'confirmed',
-    },
-  ];
-
-  const handleBookSession = (slotId: string) => {
-    Alert.alert(
-      'Book Session',
-      'Are you sure you want to book this mentorship session?',
-      [
-        { text: 'Cancel', style: 'cancel' },
-        { text: 'Book', onPress: () => {
-          Alert.alert('Success', 'Session booked successfully!');
-        }},
-      ]
-    );
+  const fetchMyBookings = async () => {
+    setLoading(true);
+    try {
+      const response = await mentorshipAPI.getMyBookings();
+      if (response.success && response.data) {
+        setBookedSessions(response.data);
+      } else {
+        // If user is not authenticated or no bookings found, show empty state
+        setBookedSessions([]);
+      }
+    } catch (error) {
+      console.error('Error fetching bookings:', error);
+      // Don't show error for unauthenticated users
+      setBookedSessions([]);
+    } finally {
+      setLoading(false);
+    }
   };
 
-  const renderTimeSlot = (slot: any) => (
-    <TouchableOpacity
-      key={slot.id}
-      style={[
-        styles.timeSlot,
-        {
-          backgroundColor: slot.available ? theme.colors.card : theme.colors.border,
-          opacity: slot.available ? 1 : 0.5,
-        },
-      ]}
-      onPress={() => slot.available && handleBookSession(slot.id)}
-      disabled={!slot.available}
-    >
-      <Text style={[styles.timeText, { color: theme.colors.text }]}>
-        {slot.time}
-      </Text>
-      <Text style={[styles.availabilityText, { color: theme.colors.textSecondary }]}>
-        {slot.available ? 'Available' : 'Booked'}
-      </Text>
-    </TouchableOpacity>
-  );
+  const handleRefresh = async () => {
+    setRefreshing(true);
+    await fetchMyBookings();
+    setRefreshing(false);
+  };
 
-  const renderBookedSession = (session: any) => (
-    <View key={session.id} style={[styles.sessionCard, { backgroundColor: theme.colors.card }]}>
+  const handleBookingSuccess = () => {
+    fetchMyBookings(); // Refresh the bookings list
+  };
+
+  const handleJoinMeeting = (booking: MentorshipBooking) => {
+    if (booking.meeting_link) {
+      showDialog({
+        title: 'Join Meeting',
+        message: `Opening meeting link for your session...`,
+        type: 'info',
+        buttons: [
+          { text: 'Cancel' },
+          { 
+            text: 'Join', 
+            onPress: () => {
+              // In a real app, you would open the meeting link
+              console.log('Opening meeting link:', booking.meeting_link);
+            }
+          },
+        ]
+      });
+    } else {
+      showDialog({
+        title: 'Meeting Link Not Available',
+        message: 'The meeting link will be provided once your session is approved by the instructor.',
+        type: 'info'
+      });
+    }
+  };
+
+  const getStatusColor = (status: string) => {
+    switch (status.toLowerCase()) {
+      case 'confirmed':
+      case 'paid':
+        return theme.colors.success;
+      case 'pending':
+        return theme.colors.warning || '#FFA500';
+      case 'cancelled':
+      case 'failed':
+        return theme.colors.error;
+      default:
+        return theme.colors.textSecondary;
+    }
+  };
+
+  const formatDate = (dateString: string) => {
+    try {
+      const date = new Date(dateString);
+      return date.toLocaleDateString('en-US', {
+        year: 'numeric',
+        month: 'short',
+        day: 'numeric',
+      });
+    } catch {
+      return dateString;
+    }
+  };
+
+  const renderBookedSession = (booking: MentorshipBooking) => (
+    <View key={booking.booking_id} style={[styles.sessionCard, { backgroundColor: theme.colors.card }]}>
       <View style={styles.sessionHeader}>
         <Text style={[styles.sessionDate, { color: theme.colors.text }]}>
-          {session.date} at {session.time}
+          {formatDate(booking.scheduled_date)} at {booking.scheduled_time}
         </Text>
-        <View style={[styles.statusBadge, { backgroundColor: theme.colors.success }]}>
+        <View style={[styles.statusBadge, { backgroundColor: getStatusColor(booking.payment_status) }]}>
           <Text style={[styles.statusText, { color: theme.colors.background }]}>
-            {session.status}
+            {booking.payment_status.toLowerCase()}
           </Text>
         </View>
       </View>
       
-      <Text style={[styles.mentorName, { color: theme.colors.text }]}>
-        Mentor: {session.mentor}
+      <Text style={[styles.customerName, { color: theme.colors.text }]}>
+        Student: {booking.customer_name}
       </Text>
-      <Text style={[styles.sessionTopic, { color: theme.colors.textSecondary }]}>
-        Topic: {session.topic}
+      <Text style={[styles.customerEmail, { color: theme.colors.textSecondary }]}>
+        Email: {booking.customer_email}
       </Text>
+      {booking.customer_phone && (
+        <Text style={[styles.customerPhone, { color: theme.colors.textSecondary }]}>
+          Phone: {booking.customer_phone}
+        </Text>
+      )}
       
       <Button
         title="Join Meeting"
-        onPress={() => Alert.alert('Join Meeting', 'Opening Zoom meeting...')}
+        onPress={() => handleJoinMeeting(booking)}
         style={{ marginTop: 12 }}
+        disabled={booking.payment_status.toLowerCase() !== 'paid'}
       />
     </View>
   );
 
   return (
     <View style={[styles.container, { backgroundColor: theme.colors.background }]}>
-      <ScrollView showsVerticalScrollIndicator={false}>
-        {/* Available Slots */}
+      <ScrollView 
+        showsVerticalScrollIndicator={false}
+        refreshControl={
+          <RefreshControl
+            refreshing={refreshing}
+            onRefresh={handleRefresh}
+            tintColor={theme.colors.primary}
+          />
+        }
+      >
+        {/* Book New Session */}
         <View style={styles.section}>
           <Text style={[styles.sectionTitle, { color: theme.colors.text }]}>
-            Available Sessions
+            Mentorship Sessions
           </Text>
           <Text style={[styles.sectionSubtitle, { color: theme.colors.textSecondary }]}>
             Book a one-on-one session with our expert mentors
           </Text>
           
-          <View style={styles.slotsGrid}>
-            {mockSlots.map(renderTimeSlot)}
-          </View>
+          <Button
+            title="Book New Session"
+            onPress={() => setShowBookingModal(true)}
+            style={styles.bookButton}
+          />
         </View>
 
         {/* Booked Sessions */}
@@ -120,17 +178,31 @@ const MentorshipScreen: React.FC = () => {
             Your Sessions
           </Text>
           
-          {mockBookedSessions.length > 0 ? (
-            mockBookedSessions.map(renderBookedSession)
+          {loading ? (
+            <View style={styles.emptyState}>
+              <Text style={[styles.emptyStateText, { color: theme.colors.textSecondary }]}>
+                Loading your sessions...
+              </Text>
+            </View>
+          ) : bookedSessions.length > 0 ? (
+            bookedSessions.map(renderBookedSession)
           ) : (
             <View style={styles.emptyState}>
               <Text style={[styles.emptyStateText, { color: theme.colors.textSecondary }]}>
-                No booked sessions yet.
+                No booked sessions yet. Book your first session above!
               </Text>
             </View>
           )}
         </View>
       </ScrollView>
+      
+      <MentorshipBookingModal
+        visible={showBookingModal}
+        onClose={() => setShowBookingModal(false)}
+        onBookingSuccess={handleBookingSuccess}
+      />
+      
+      <DialogComponent />
     </View>
   );
 };
@@ -152,29 +224,8 @@ const styles = StyleSheet.create({
     fontSize: 14,
     marginBottom: 16,
   },
-  slotsGrid: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 12,
-  },
-  timeSlot: {
-    width: '47%',
-    padding: 16,
-    borderRadius: 12,
-    alignItems: 'center',
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.1,
-    shadowRadius: 4,
-    elevation: 3,
-  },
-  timeText: {
-    fontSize: 16,
-    fontWeight: 'bold',
-    marginBottom: 4,
-  },
-  availabilityText: {
-    fontSize: 12,
+  bookButton: {
+    marginTop: 8,
   },
   sessionCard: {
     padding: 16,
@@ -205,13 +256,18 @@ const styles = StyleSheet.create({
     fontSize: 12,
     fontWeight: '600',
   },
-  mentorName: {
+  customerName: {
     fontSize: 14,
     fontWeight: '600',
     marginBottom: 4,
   },
-  sessionTopic: {
+  customerEmail: {
     fontSize: 14,
+    marginBottom: 2,
+  },
+  customerPhone: {
+    fontSize: 14,
+    marginBottom: 4,
   },
   emptyState: {
     alignItems: 'center',
@@ -223,4 +279,4 @@ const styles = StyleSheet.create({
   },
 });
 
-export default MentorshipScreen; 
+export default MentorshipScreen;

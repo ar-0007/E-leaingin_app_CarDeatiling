@@ -18,7 +18,7 @@ interface ThemeProviderProps {
 
 export const ThemeProvider: React.FC<ThemeProviderProps> = ({ children }) => {
   const dispatch = useDispatch();
-  const isDark = useSelector((state: RootState) => state.theme.isDark);
+  const isDark = useSelector((state: RootState) => state.theme.isDarkMode);
   const theme = isDark ? darkTheme : lightTheme;
 
   const toggleTheme = () => {

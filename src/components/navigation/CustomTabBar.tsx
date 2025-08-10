@@ -101,7 +101,7 @@ const CustomTabBar: React.FC<TabBarProps> = ({ state, descriptors, navigation })
     { name: 'Dashboard', icon: 'home', label: 'Home' },
     { name: 'Courses', icon: 'school', label: 'Courses' },
     { name: 'Mentorship', icon: 'person', label: 'Mentor' },
-    { name: 'Calendar', icon: 'calendar-today', label: 'Calendar' },
+    { name: 'Calendar', icon: 'podcast', label: 'Podcast' }, // Changed icon and label
     { name: 'Profile', icon: 'person', label: 'Profile' },
   ];
 
@@ -307,4 +307,4 @@ const styles = StyleSheet.create({
   },
 });
 
-export default CustomTabBar; 
+export default CustomTabBar;

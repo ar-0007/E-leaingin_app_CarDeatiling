@@ -6,19 +6,51 @@ import {
   StyleSheet,
   TouchableOpacity,
   Image,
-  Alert,
   Animated,
+  RefreshControl,
+  FlatList,
+  TextInput,
+  ActivityIndicator,
+  Dimensions,
 } from 'react-native';
-import { useSelector } from 'react-redux';
-import { RootState } from '../../store';
+import { useSelector, useDispatch } from 'react-redux';
+import { RootState, AppDispatch } from '../../store';
+import { fetchCourses, clearCourseErrors } from '../../store/actions/courseActions';
+import { enrollmentAPI, Course, guestCoursePurchaseAPI } from '../../services/api';
 import Button from '../../components/common/Button';
 import LinearGradient from 'react-native-linear-gradient';
 import GlassCard from '../../components/common/GlassCard';
 import Icon from 'react-native-vector-icons/MaterialIcons';
+import { useNavigation, useFocusEffect } from '@react-navigation/native';
+import { NativeStackNavigationProp } from '@react-navigation/native-stack';
+import { RootStackParamList } from '../../navigation/AppNavigator';
+import { useCustomDialog } from '../../hooks/useCustomDialog';
+
+const { width: screenWidth } = Dimensions.get('window');
+
+type NavigationProp = NativeStackNavigationProp<RootStackParamList>;
 
 const CoursesScreen: React.FC = () => {
+  const dispatch = useDispatch<AppDispatch>();
+  const navigation = useNavigation<NavigationProp>();
   const theme = useSelector((state: RootState) => state.theme.theme);
-  const [selectedFilter, setSelectedFilter] = useState('all');
+  const { courses, isLoading, error } = useSelector((state: RootState) => state.course);
+  const { user, isAuthenticated } = useSelector((state: RootState) => state.auth);
+  const { showDialog, DialogComponent } = useCustomDialog();
+  const [selectedTab, setSelectedTab] = useState<'my-courses' | 'all-courses'>('my-courses');
+  const [refreshing, setRefreshing] = useState(false);
+  const [enrolledCourses, setEnrolledCourses] = useState<Course[]>([]);
+  const [purchasedCourses, setPurchasedCourses] = useState<Course[]>([]);
+  const [enrolledLoading, setEnrolledLoading] = useState(false);
+  const [purchasedLoading, setPurchasedLoading] = useState(false);
+  const [initialLoading, setInitialLoading] = useState(true);
+  // Email modal removed - courses are now automatically fetched using authenticated user's email
+  const [searchQuery, setSearchQuery] = useState('');
+  const [myCoursesSearchQuery, setMyCoursesSearchQuery] = useState('');
+  const [exploreSearchQuery, setExploreSearchQuery] = useState('');
+  const [myCoursesLevelFilter, setMyCoursesLevelFilter] = useState<'ALL' | 'BEGINNER' | 'INTERMEDIATE' | 'ADVANCED'>('ALL');
+  const [exploreLevelFilter, setExploreLevelFilter] = useState<'ALL' | 'BEGINNER' | 'INTERMEDIATE' | 'ADVANCED'>('ALL');
+  const [purchaseLoading, setPurchaseLoading] = useState<string | null>(null);
   
   const fadeAnim = useRef(new Animated.Value(0)).current;
   const slideAnim = useRef(new Animated.Value(50)).current;
@@ -38,270 +70,617 @@ const CoursesScreen: React.FC = () => {
     ]).start();
   }, [fadeAnim, slideAnim]);
 
-  // Mock courses data - replace with API data later
-  const mockCourses = [
-    {
-      id: '1',
-      title: 'Basic Car Washing Techniques',
-      description: 'Learn the fundamentals of proper car washing and detailing.',
-      duration: '4 hours',
-      lessons: 12,
-      level: 'Beginner',
-      price: '$99',
-      image: require('../../assets/logo.png'),
-      isEnrolled: true,
-      progress: 75,
-    },
-    {
-      id: '2',
-      title: 'Advanced Paint Correction',
-      description: 'Master the art of paint correction and restoration.',
-      duration: '6 hours',
-      lessons: 18,
-      level: 'Advanced',
-      price: '$199',
-      image: require('../../assets/logo.png'),
-      isEnrolled: false,
-      progress: 0,
-    },
-    {
-      id: '3',
-      title: 'Interior Detailing Mastery',
-      description: 'Complete guide to interior cleaning and detailing.',
-      duration: '5 hours',
-      lessons: 15,
-      level: 'Intermediate',
-      price: '$149',
-      image: require('../../assets/logo.png'),
-      isEnrolled: true,
-      progress: 30,
-    },
-    {
-      id: '4',
-      title: 'Ceramic Coating Application',
-      description: 'Learn professional ceramic coating techniques.',
-      duration: '8 hours',
-      lessons: 24,
-      level: 'Advanced',
-      price: '$299',
-      image: require('../../assets/logo.png'),
-      isEnrolled: false,
-      progress: 0,
-    },
-  ];
+  useEffect(() => {
+    const loadInitialData = async () => {
+      setInitialLoading(true);
+      try {
+        // Fetch all courses, enrolled courses, and purchased courses on component mount
+        await Promise.all([
+          dispatch(fetchCourses(true)),
+          fetchEnrolledCourses(),
+          fetchMyPurchasedCourses() // Automatically fetch user's purchased courses
+        ]);
+      } catch (error) {
+        console.error('Error loading initial data:', error);
+      } finally {
+        setInitialLoading(false);
+      }
+    };
+    
+    loadInitialData();
+  }, [dispatch, isAuthenticated]);
 
-  const filters = [
-    { key: 'all', label: 'All Courses' },
-    { key: 'enrolled', label: 'Enrolled' },
-    { key: 'beginner', label: 'Beginner' },
-    { key: 'advanced', label: 'Advanced' },
-  ];
-
-  const filteredCourses = mockCourses.filter(course => {
-    if (selectedFilter === 'all') return true;
-    if (selectedFilter === 'enrolled') return course.isEnrolled;
-    if (selectedFilter === 'beginner') return course.level === 'Beginner';
-    if (selectedFilter === 'advanced') return course.level === 'Advanced';
-    return true;
-  });
-
-  const handleEnroll = (courseId: string) => {
-    Alert.alert(
-      'Enroll in Course',
-      'Your enrollment request will be sent to admin for approval.',
-      [
-        { text: 'Cancel', style: 'cancel' },
-        { text: 'Enroll', onPress: () => {
-          // TODO: Implement enrollment API call
-          Alert.alert('Success', 'Enrollment request sent successfully!');
-        }},
-      ]
-    );
-  };
-
-  const handleContinue = (courseId: string) => {
-    // TODO: Navigate to course content
-    Alert.alert('Continue Learning', 'Opening course content...');
-  };
-
-  const renderFilterButton = (filter: any) => (
-    <TouchableOpacity
-      key={filter.key}
-      style={styles.filterButton}
-      onPress={() => setSelectedFilter(filter.key)}
-      activeOpacity={0.8}
-    >
-      {selectedFilter === filter.key ? (
-        <LinearGradient
-          colors={['#FF6B35', '#FF8C42']}
-          style={styles.filterButtonGradient}
-          start={{ x: 0, y: 0 }}
-          end={{ x: 1, y: 0 }}
-        >
-          <Text style={[styles.filterButtonText, { color: '#FFFFFF' }]}>
-            {filter.label}
-          </Text>
-        </LinearGradient>
-      ) : (
-        <View style={[styles.filterButtonPlain, { backgroundColor: theme.colors.glass }]}>
-          <Text style={[styles.filterButtonText, { color: theme.colors.text }]}>
-            {filter.label}
-          </Text>
-        </View>
-      )}
-    </TouchableOpacity>
+  // Add focus effect to refresh purchased courses when returning from checkout
+  useFocusEffect(
+    React.useCallback(() => {
+      console.log('CoursesScreen focused - isAuthenticated:', isAuthenticated, 'initialLoading:', initialLoading);
+      // Only refresh if user is authenticated and not on initial load
+      if (isAuthenticated && !initialLoading) {
+        console.log('Refreshing purchased courses due to screen focus');
+        fetchMyPurchasedCourses();
+      }
+    }, [isAuthenticated, initialLoading])
   );
 
-  const renderCourseCard = (course: any) => (
-    <GlassCard key={course.id} style={styles.courseCard}>
-      <View style={styles.courseLayout}>
-        <Image source={course.image} style={styles.courseImage} />
+  const fetchEnrolledCourses = async () => {
+    try {
+      setEnrolledLoading(true);
+      const response = await enrollmentAPI.getUserEnrolledCourses();
+      if (response.success) {
+        setEnrolledCourses(response.data || []);
+      }
+    } catch (error) {
+      console.error('Error fetching enrolled courses:', error);
+    } finally {
+      setEnrolledLoading(false);
+    }
+  };
+
+  // Secure function to fetch authenticated user's purchased courses
+  const fetchMyPurchasedCourses = async () => {
+    console.log('fetchMyPurchasedCourses called - isAuthenticated:', isAuthenticated, 'user:', user?.email);
+    if (!isAuthenticated || !user) {
+      console.log('Not authenticated or no user, clearing purchased courses');
+      setPurchasedCourses([]);
+      return [];
+    }
+    
+    try {
+      console.log('Fetching purchased courses for user:', user.email);
+      setPurchasedLoading(true);
+      const response = await guestCoursePurchaseAPI.getMyPurchasedCourses();
+      console.log('Purchased courses API response:', response);
+      if (response.success) {
+        console.log('Successfully fetched', response.data?.length || 0, 'purchased courses');
+        setPurchasedCourses(response.data || []);
+        return response.data || [];
+      }
+      console.log('API response was not successful:', response);
+      return [];
+    } catch (error) {
+      console.error('Error fetching purchased courses:', error);
+      showDialog({
+        type: 'error',
+        title: 'Error',
+        message: 'Failed to fetch your purchased courses. Please try again.',
+        buttons: [{ text: 'OK' }]
+      });
+      return [];
+    } finally {
+      setPurchasedLoading(false);
+    }
+  };
+
+  // DEPRECATED: Legacy function for manual email input (security risk)
+  const fetchPurchasedCourses = async (email: string) => {
+    try {
+      setPurchasedLoading(true);
+      const response = await guestCoursePurchaseAPI.getPurchasedCoursesByEmail(email);
+      if (response.success) {
+        setPurchasedCourses(response.data || []);
+        return response.data || [];
+      }
+      return [];
+    } catch (error) {
+      console.error('Error fetching purchased courses:', error);
+      showDialog({
+        type: 'error',
+        title: 'Error',
+        message: 'Failed to fetch purchased courses. Please check your email and try again.',
+        buttons: [{ text: 'OK' }]
+      });
+      return [];
+    } finally {
+      setPurchasedLoading(false);
+    }
+  };
+
+  // handleEmailSubmit function removed - courses are now automatically fetched using authenticated user's email
+
+  const onRefresh = async () => {
+    setRefreshing(true);
+    await Promise.all([
+      dispatch(fetchCourses(true)),
+      fetchEnrolledCourses(),
+      fetchMyPurchasedCourses() // Use secure method to fetch user's purchased courses
+    ]);
+    setRefreshing(false);
+  };
+
+  // Handle course purchase
+  const handleCoursePurchase = async (course: Course) => {
+    if (!isAuthenticated || !user) {
+      showDialog({
+        type: 'info',
+        title: 'Authentication Required',
+        message: 'Please log in to purchase courses.',
+        buttons: [{ text: 'OK' }]
+      });
+      return;
+    }
+
+    setPurchaseLoading(course.course_id);
+    
+    try {
+      const purchaseData = {
+        courseId: course.course_id,
+        customerName: user.firstName && user.lastName ? `${user.firstName} ${user.lastName}` : user.email,
+        customerEmail: user.email,
+        customerPhone: undefined, // Phone property not available in User type
+      };
+
+      console.log('Creating purchase with data:', purchaseData);
+      const response = await guestCoursePurchaseAPI.createGuestCoursePurchase(purchaseData);
+      console.log('Purchase response:', response);
+      
+      if (response.success && response.data && response.data.purchase_id) {
+        console.log('Navigating to checkout with purchaseId:', response.data.purchase_id);
+        
+        // Test dialog to confirm we reach this point
+        showDialog({
+          type: 'success',
+          title: 'Purchase Created',
+          message: `Purchase ID: ${response.data.purchase_id}. Proceeding to checkout...`,
+          buttons: [
+            {
+              text: 'Continue',
+              onPress: () => {
+                // Navigate to checkout screen
+                navigation.navigate('Checkout', { 
+                  purchaseId: response.data.purchase_id 
+                });
+              }
+            }
+          ]
+        });
+      } else {
+        console.error('Purchase failed or missing purchase_id:', response);
+        throw new Error(response.message || 'Purchase failed or invalid response');
+      }
+    } catch (error: any) {
+      console.error('Error purchasing course:', error);
+      showDialog({
+        title: 'Purchase Failed',
+        message: error.message || 'Failed to initiate course purchase. Please try again.',
+        type: 'error'
+      });
+    } finally {
+      setPurchaseLoading(null);
+    }
+  };
+
+  // Helper function to group series courses and show only the first part
+  const groupSeriesCourses = (courseList: Course[]) => {
+    const seriesMap = new Map<string, Course[]>();
+    const standaloneCoursesMap = new Map<string, Course>();
+    
+    courseList.forEach(course => {
+      // Check if course is part of a series by looking at title pattern or video_series field
+      const isSeriesCourse = course.video_series || 
+        (course.title.includes('Part ') && /Part \d+/.test(course.title));
+      
+      if (isSeriesCourse) {
+        // Extract series name from title if video_series is not available
+        let seriesName = course.video_series;
+        if (!seriesName && course.title.includes('Part ')) {
+          seriesName = course.title.replace(/Part \d+.*$/, '').trim();
+        }
+        
+        if (seriesName) {
+          if (!seriesMap.has(seriesName)) {
+            seriesMap.set(seriesName, []);
+          }
+          seriesMap.get(seriesName)!.push(course);
+        } else {
+          standaloneCoursesMap.set(course.course_id, course);
+        }
+      } else {
+        standaloneCoursesMap.set(course.course_id, course);
+      }
+    });
+    
+    const result: Course[] = [];
+    
+    // Add standalone courses
+    result.push(...Array.from(standaloneCoursesMap.values()));
+    
+    // Add first part of each series (or the earliest part available)
+    seriesMap.forEach((seriesCourses, seriesName) => {
+      // Sort by video_part if available, otherwise by title part number
+      const sortedParts = seriesCourses.sort((a, b) => {
+        const partA = a.video_part || extractPartNumber(a.title) || 0;
+        const partB = b.video_part || extractPartNumber(b.title) || 0;
+        return partA - partB;
+      });
+      const firstPart = sortedParts[0];
+      result.push(firstPart);
+    });
+    
+    return result;
+  };
+  
+  // Helper function to extract part number from title
+  const extractPartNumber = (title: string): number => {
+    const match = title.match(/Part (\d+)/);
+    return match ? parseInt(match[1], 10) : 0;
+  };
+
+  // Combine enrolled and purchased courses for "My Courses" tab
+  const allMyCourses = [...enrolledCourses, ...purchasedCourses].filter((course, index, self) => 
+    index === self.findIndex(c => c.course_id === course.course_id)
+  );
+  
+  // Group series courses for "My Courses" tab
+  const myCourses = groupSeriesCourses(allMyCourses);
+
+  // Filter available courses (exclude enrolled and purchased ones)
+  const allAvailableCourses = courses.filter(course => 
+    !allMyCourses.some(myCourse => myCourse.course_id === course.course_id)
+  );
+  
+  // Group series courses for "Explore" tab
+  const availableCourses = groupSeriesCourses(allAvailableCourses);
+
+  // Apply search and level filters based on selected tab
+  const filteredMyCourses = myCourses.filter(course => {
+    const matchesSearch = course.title.toLowerCase().includes(myCoursesSearchQuery.toLowerCase()) ||
+      (course.description && course.description.toLowerCase().includes(myCoursesSearchQuery.toLowerCase()));
+    const matchesLevel = myCoursesLevelFilter === 'ALL' || course.level === myCoursesLevelFilter;
+    return matchesSearch && matchesLevel;
+  });
+  
+  const filteredAvailableCourses = availableCourses.filter(course => {
+    const matchesSearch = course.title.toLowerCase().includes(exploreSearchQuery.toLowerCase()) ||
+      (course.description && course.description.toLowerCase().includes(exploreSearchQuery.toLowerCase()));
+    const matchesLevel = exploreLevelFilter === 'ALL' || course.level === exploreLevelFilter;
+    return matchesSearch && matchesLevel;
+  });
+
+  const displayedCourses = selectedTab === 'my-courses' ? filteredMyCourses : filteredAvailableCourses;
+
+  const renderCourseCard = ({ item: course }: { item: Course }) => {
+    const isMyCourse = selectedTab === 'my-courses';
+    const isPurchased = (course as any).is_purchased;
+    
+    // Use same logic as groupSeriesCourses to detect series courses
+    const isSeriesCourse = course.video_series || 
+      (course.title.includes('Part ') && /Part \d+/.test(course.title));
+    
+    // For series courses, show the series title and indicate it's part of a series
+    let displayTitle = course.title;
+    if (isSeriesCourse) {
+      if (course.video_series && course.video_part) {
+        displayTitle = `${course.video_series} - Part ${course.video_part}`;
+      } else if (course.title.includes('Part ')) {
+        // Title already contains part info, keep as is
+        displayTitle = course.title;
+      }
+    }
+    
+    return (
+      <GlassCard style={styles.courseCard}>
+        <View style={styles.courseImageContainer}>
+          {course.thumbnail_url ? (
+            <Image 
+              source={{ uri: course.thumbnail_url }} 
+              style={styles.courseImage}
+              resizeMode="cover"
+            />
+          ) : (
+            <View style={[styles.courseImage, styles.placeholderImage, { backgroundColor: theme.colors.primary + '20' }]}>
+              <Icon name="play-circle-outline" size={40} color={theme.colors.primary} />
+            </View>
+          )}
+          
+          {/* Series indicator badge */}
+          {isSeriesCourse && (
+            <View style={[styles.seriesBadge, { backgroundColor: theme.colors.warning }]}>
+              <Icon name="playlist-play" size={12} color={theme.colors.background} />
+              <Text style={[styles.seriesText, { color: theme.colors.background }]}>
+                Series
+              </Text>
+            </View>
+          )}
+          
+          {isMyCourse && (
+             <View style={[styles.statusBadge, { backgroundColor: isPurchased ? theme.colors.success : theme.colors.primary }]}>
+               <Icon 
+                 name={isPurchased ? 'shopping-cart' : 'school'} 
+                 size={12} 
+                 color={theme.colors.background} 
+               />
+               <Text style={[styles.statusText, { color: theme.colors.background }]}>
+                 {isPurchased ? 'Purchased' : 'Enrolled'}
+               </Text>
+             </View>
+           )}
+        </View>
         
         <View style={styles.courseContent}>
           <View style={styles.courseHeader}>
-            <Text style={[styles.courseTitle, { color: theme.colors.text }]}>
-              {course.title}
+            <Text style={[styles.courseTitle, { color: theme.colors.text }]} numberOfLines={2}>
+              {displayTitle}
             </Text>
-            <LinearGradient
-              colors={['#FF6B35', '#FF8C42']}
-              style={styles.levelBadge}
-              start={{ x: 0, y: 0 }}
-              end={{ x: 1, y: 0 }}
-            >
-              <Text style={[styles.levelText, { color: '#FFFFFF' }]}>
-                {course.level}
-              </Text>
-            </LinearGradient>
+            
+            <View style={styles.courseMeta}>
+              {course.level && (
+                <View style={[styles.levelBadge, { backgroundColor: theme.colors.primary + '20' }]}>
+                  <Text style={[styles.levelText, { color: theme.colors.primary }]}>
+                    {course.level}
+                  </Text>
+                </View>
+              )}
+              
+              {!isMyCourse && (
+                 <Icon name="lock" size={18} color={theme.colors.textSecondary} />
+               )}
+            </View>
           </View>
-
-          <Text style={[styles.courseDescription, { color: theme.colors.textSecondary }]}>
-            {course.description}
-          </Text>
-
+          
+          {course.description && (
+            <Text style={[styles.courseDescription, { color: theme.colors.textSecondary }]} numberOfLines={2}>
+              {course.description}
+            </Text>
+          )}
+          
           <View style={styles.courseStats}>
             <View style={styles.statItem}>
-              <Icon name="schedule" size={16} color={theme.colors.primary} />
-              <Text style={[styles.courseStat, { color: theme.colors.textSecondary }]}>
-                {course.duration}
+              <Icon name="access-time" size={14} color={theme.colors.textSecondary} />
+              <Text style={[styles.statText, { color: theme.colors.textSecondary }]}>
+                {course.duration_hours ? `${course.duration_hours}h` : 'N/A'}
               </Text>
             </View>
-            <View style={styles.statItem}>
-              <Icon name="book" size={16} color={theme.colors.primary} />
-              <Text style={[styles.courseStat, { color: theme.colors.textSecondary }]}>
-                {course.lessons} lessons
-              </Text>
-            </View>
-            <Text style={[styles.coursePrice, { color: theme.colors.primary }]}>
-              {course.price}
-            </Text>
-          </View>
-
-          {course.isEnrolled && (
-            <View style={styles.progressContainer}>
-              <Text style={[styles.progressText, { color: theme.colors.textSecondary }]}>
-                {course.progress}% Complete
-              </Text>
-              <View style={[styles.progressBar, { backgroundColor: theme.colors.border }]}>
-                <LinearGradient
-                  colors={['#FF6B35', '#FF8C42']}
-                  style={[
-                    styles.progressFill,
-                    { width: `${course.progress}%` },
-                  ]}
-                  start={{ x: 0, y: 0 }}
-                  end={{ x: 1, y: 0 }}
-                />
+            
+            {course.instructor_id && (
+              <View style={styles.statItem}>
+                <Icon name="person" size={14} color={theme.colors.textSecondary} />
+                <Text style={[styles.statText, { color: theme.colors.textSecondary }]} numberOfLines={1}>
+                  Instructor
+                </Text>
               </View>
-            </View>
-          )}
-
-          <View style={styles.actionContainer}>
-            {course.isEnrolled ? (
-              <LinearGradient
-                colors={['#4ECDC4', '#44A08D']}
-                style={styles.actionButton}
-                start={{ x: 0, y: 0 }}
-                end={{ x: 1, y: 0 }}
-              >
-                <TouchableOpacity
-                  onPress={() => handleContinue(course.id)}
-                  style={styles.buttonTouchable}
-                >
-                  <Text style={[styles.buttonText, { color: '#FFFFFF' }]}>
-                    Continue Learning
-                  </Text>
-                </TouchableOpacity>
-              </LinearGradient>
-            ) : (
-              <LinearGradient
-                colors={['#FF6B35', '#FF8C42']}
-                style={styles.actionButton}
-                start={{ x: 0, y: 0 }}
-                end={{ x: 1, y: 0 }}
-              >
-                <TouchableOpacity
-                  onPress={() => handleEnroll(course.id)}
-                  style={styles.buttonTouchable}
-                >
-                  <Text style={[styles.buttonText, { color: '#FFFFFF' }]}>
-                    Enroll Now
-                  </Text>
-                </TouchableOpacity>
-              </LinearGradient>
+            )}
+            
+            {course.price && (
+              <View style={styles.statItem}>
+                <Icon name="attach-money" size={14} color={theme.colors.textSecondary} />
+                <Text style={[styles.statText, { color: theme.colors.textSecondary }]}>
+                  {course.price}
+                </Text>
+              </View>
             )}
           </View>
+          
+          <TouchableOpacity 
+            style={[
+               styles.actionButton,
+               { 
+                 backgroundColor: isMyCourse ? theme.colors.success : theme.colors.primary,
+               }
+             ]}
+             disabled={purchaseLoading === course.course_id}
+             onPress={() => {
+               if (isMyCourse) {
+                 // Navigate to CoursePlayerScreen for purchased/enrolled courses
+                 navigation.navigate('CoursePlayer', { course });
+               } else {
+                 handleCoursePurchase(course);
+               }
+             }}
+           >
+             {purchaseLoading === course.course_id ? (
+               <ActivityIndicator size="small" color={theme.colors.background} />
+             ) : (
+               <>
+                 <Text style={[styles.actionButtonText, { color: theme.colors.background }]}>
+                   {isMyCourse ? (isSeriesCourse ? 'Watch Series' : 'Continue Learning') : 'Buy Now'}
+                 </Text>
+                 <Icon 
+                   name={isMyCourse ? (isSeriesCourse ? "playlist-play" : "play-arrow") : "shopping-cart"} 
+                   size={18} 
+                   color={theme.colors.background} 
+                 />
+               </>
+             )}
+          </TouchableOpacity>
         </View>
-      </View>
-    </GlassCard>
+      </GlassCard>
+    );
+  };
+
+  const renderHeader = () => (
+    <View style={styles.header}>
+      <Text style={[styles.headerTitle, { color: theme.colors.text }]}>My Learning</Text>
+      <Text style={[styles.headerSubtitle, { color: theme.colors.textSecondary }]}>
+        {selectedTab === 'my-courses' 
+          ? `${displayedCourses.length} course${displayedCourses.length !== 1 ? 's' : ''} available`
+          : `${displayedCourses.length} course${displayedCourses.length !== 1 ? 's' : ''} to explore`
+        }
+      </Text>
+    </View>
   );
+
+  const renderTabs = () => (
+    <View style={styles.tabContainer}>
+      <TouchableOpacity
+        style={[
+          styles.tab,
+          selectedTab === 'my-courses' && [styles.activeTab, { backgroundColor: theme.colors.primary }]
+        ]}
+        onPress={() => setSelectedTab('my-courses')}
+      >
+        <Icon 
+          name="school" 
+          size={18} 
+          color={selectedTab === 'my-courses' ? theme.colors.background : theme.colors.textSecondary} 
+        />
+        <Text style={[
+          styles.tabText,
+          { color: selectedTab === 'my-courses' ? theme.colors.background : theme.colors.textSecondary }
+        ]}>
+          My Courses
+        </Text>
+      </TouchableOpacity>
+      
+      <TouchableOpacity
+        style={[
+          styles.tab,
+          selectedTab === 'all-courses' && [styles.activeTab, { backgroundColor: theme.colors.primary }]
+        ]}
+        onPress={() => setSelectedTab('all-courses')}
+      >
+        <Icon 
+          name="explore" 
+          size={18} 
+          color={selectedTab === 'all-courses' ? theme.colors.background : theme.colors.textSecondary} 
+        />
+        <Text style={[
+          styles.tabText,
+          { color: selectedTab === 'all-courses' ? theme.colors.background : theme.colors.textSecondary }
+        ]}>
+          Explore
+        </Text>
+      </TouchableOpacity>
+    </View>
+  );
+
+  const renderLevelFilter = () => {
+    const currentLevelFilter = selectedTab === 'my-courses' ? myCoursesLevelFilter : exploreLevelFilter;
+    const setCurrentLevelFilter = selectedTab === 'my-courses' ? setMyCoursesLevelFilter : setExploreLevelFilter;
+    const levels = ['ALL', 'BEGINNER', 'INTERMEDIATE', 'ADVANCED'] as const;
+    
+    return (
+      <View style={styles.levelFilterContainer}>
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.levelFilterContent}>
+          {levels.map((level) => (
+            <TouchableOpacity
+              key={level}
+              style={[
+                styles.levelFilterButton,
+                {
+                  backgroundColor: currentLevelFilter === level ? theme.colors.primary : theme.colors.surface,
+                  borderColor: theme.colors.primary,
+                }
+              ]}
+              onPress={() => setCurrentLevelFilter(level)}
+            >
+              <Text style={[
+                styles.levelFilterText,
+                {
+                  color: currentLevelFilter === level ? theme.colors.background : theme.colors.text,
+                }
+              ]}>
+                {level === 'ALL' ? 'All Levels' : level.charAt(0) + level.slice(1).toLowerCase()}
+              </Text>
+            </TouchableOpacity>
+          ))}
+        </ScrollView>
+      </View>
+    );
+  };
+
+  const renderSearchAndActions = () => {
+    const currentSearchQuery = selectedTab === 'my-courses' ? myCoursesSearchQuery : exploreSearchQuery;
+    const setCurrentSearchQuery = selectedTab === 'my-courses' ? setMyCoursesSearchQuery : setExploreSearchQuery;
+    
+    return (
+      <View style={styles.searchContainer}>
+        <View style={[styles.searchInputContainer, { backgroundColor: theme.colors.surface }]}>
+          <Icon name="search" size={20} color={theme.colors.textSecondary} />
+          <TextInput
+            style={[styles.searchInput, { color: theme.colors.text }]}
+            placeholder={selectedTab === 'my-courses' ? 'Search my courses...' : 'Search courses...'}
+            placeholderTextColor={theme.colors.textSecondary}
+            value={currentSearchQuery}
+            onChangeText={setCurrentSearchQuery}
+            autoCapitalize="none"
+            autoCorrect={false}
+          />
+          {currentSearchQuery.length > 0 && (
+            <TouchableOpacity onPress={() => setCurrentSearchQuery('')}>
+              <Icon name="clear" size={20} color={theme.colors.textSecondary} />
+            </TouchableOpacity>
+          )}
+        </View>
+        {renderLevelFilter()}
+      </View>
+    );
+  };
+
+  const renderEmptyState = () => {
+    const currentSearchQuery = selectedTab === 'my-courses' ? myCoursesSearchQuery : exploreSearchQuery;
+    
+    return (
+      <View style={styles.emptyState}>
+        <Icon 
+          name={selectedTab === 'my-courses' ? 'school' : 'explore'} 
+          size={64} 
+          color={theme.colors.textSecondary} 
+        />
+        <Text style={[styles.emptyTitle, { color: theme.colors.text }]}>
+          {selectedTab === 'my-courses' ? 'No Courses Yet' : 'No Courses Found'}
+        </Text>
+        <Text style={[styles.emptySubtitle, { color: theme.colors.textSecondary }]}>
+          {selectedTab === 'my-courses' 
+            ? isAuthenticated 
+              ? 'You haven\'t purchased any courses yet. Explore available courses to get started.'
+              : 'Please log in to view your purchased courses.'
+            : currentSearchQuery 
+              ? 'Try adjusting your search terms.'
+              : 'Check back later for new courses.'
+          }
+        </Text>
+      </View>
+    );
+  };
+
+  // Email modal removed - courses are now automatically fetched using authenticated user's email
+
+  // Show initial loading screen
+  if (initialLoading) {
+    return (
+      <View style={[styles.container, styles.loadingContainer, { backgroundColor: theme.colors.background }]}>
+        <ActivityIndicator size="large" color={theme.colors.primary} />
+        <Text style={[styles.loadingText, { color: theme.colors.text }]}>Loading courses...</Text>
+      </View>
+    );
+  }
 
   return (
     <View style={[styles.container, { backgroundColor: theme.colors.background }]}>
-      <LinearGradient
-        colors={theme.colors.background === '#FAFAFA' 
-          ? ['#FAFAFA', '#F0F0F0'] 
-          : ['#0A0A0A', '#1A1A1A']
-        }
-        style={styles.backgroundGradient}
+      <Animated.View
+        style={[
+          styles.content,
+          {
+            opacity: fadeAnim,
+            transform: [{ translateY: slideAnim }],
+          },
+        ]}
       >
-        <Animated.View
-          style={[
-            styles.content,
-            {
-              opacity: fadeAnim,
-              transform: [{ translateY: slideAnim }],
-            },
-          ]}
-        >
-          {/* Filters */}
-          <View style={styles.filtersContainer}>
-            <ScrollView 
-              horizontal 
-              showsHorizontalScrollIndicator={false}
-              contentContainerStyle={styles.filtersScroll}
-            >
-              {filters.map(renderFilterButton)}
-            </ScrollView>
-          </View>
-
-          {/* Courses List */}
-          <ScrollView 
-            style={styles.coursesList}
+        {renderHeader()}
+        {renderTabs()}
+        {renderSearchAndActions()}
+        
+        {displayedCourses.length === 0 ? (
+          renderEmptyState()
+        ) : (
+          <FlatList
+            data={displayedCourses}
+            renderItem={renderCourseCard}
+            keyExtractor={(item) => item.course_id}
+            refreshControl={
+              <RefreshControl
+                refreshing={refreshing}
+                onRefresh={onRefresh}
+                tintColor={theme.colors.primary}
+              />
+            }
             showsVerticalScrollIndicator={false}
-            contentContainerStyle={styles.coursesContent}
-          >
-            {filteredCourses.length > 0 ? (
-              filteredCourses.map(renderCourseCard)
-            ) : (
-              <View style={styles.emptyState}>
-                <Text style={[styles.emptyStateText, { color: theme.colors.textSecondary }]}>
-                  No courses found for the selected filter.
-        </Text>
-              </View>
-            )}
-      </ScrollView>
-        </Animated.View>
-      </LinearGradient>
+            contentContainerStyle={styles.listContent}
+            numColumns={1}
+          />
+        )}
+      </Animated.View>
+      <DialogComponent />
     </View>
   );
 };
@@ -310,65 +689,129 @@ const styles = StyleSheet.create({
   container: {
     flex: 1,
   },
-  backgroundGradient: {
-    flex: 1,
-  },
   content: {
     flex: 1,
-    paddingBottom: 120, // Space for floating tab bar
   },
-  filtersContainer: {
-    paddingVertical: 20,
+  header: {
     paddingHorizontal: 20,
+    paddingTop: 20,
+    paddingBottom: 16,
   },
-  filtersScroll: {
-    gap: 12,
+  headerTitle: {
+    fontSize: 28,
+    fontWeight: 'bold',
+    marginBottom: 4,
   },
-  filterButton: {
-    borderRadius: 20,
-    overflow: 'hidden',
+  headerSubtitle: {
+    fontSize: 16,
+    opacity: 0.7,
+  },
+  tabContainer: {
+    flexDirection: 'row',
+    marginHorizontal: 20,
+    marginBottom: 16,
+    backgroundColor: 'rgba(0,0,0,0.05)',
+    borderRadius: 12,
+    padding: 4,
+  },
+  tab: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: 12,
+    paddingHorizontal: 16,
+    borderRadius: 8,
+    gap: 8,
+  },
+  activeTab: {
+    elevation: 2,
     shadowColor: '#000',
-    shadowOffset: { width: 0, height: 4 },
+    shadowOffset: { width: 0, height: 1 },
     shadowOpacity: 0.1,
-    shadowRadius: 8,
-    elevation: 4,
+    shadowRadius: 2,
   },
-  filterButtonGradient: {
-    paddingHorizontal: 20,
-    paddingVertical: 12,
-    borderRadius: 20,
-  },
-  filterButtonPlain: {
-    paddingHorizontal: 20,
-    paddingVertical: 12,
-    borderRadius: 20,
-  },
-  filterButtonText: {
+  tabText: {
     fontSize: 14,
     fontWeight: '600',
-    textAlign: 'center',
   },
-  coursesList: {
+  searchContainer: {
+    flexDirection: 'row',
+    paddingHorizontal: 20,
+    marginBottom: 16,
+    gap: 12,
+  },
+  searchInputContainer: {
     flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 16,
+    paddingVertical: 12,
+    borderRadius: 12,
+    gap: 12,
   },
-  coursesContent: {
+  searchInput: {
+    flex: 1,
+    fontSize: 16,
+    paddingVertical: 4,
+  },
+  listContent: {
     paddingHorizontal: 20,
     paddingBottom: 20,
   },
   courseCard: {
-    marginBottom: 20,
+    marginBottom: 16,
+    borderRadius: 16,
+    overflow: 'hidden',
+    elevation: 3,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.1,
+    shadowRadius: 8,
   },
-  courseLayout: {
-    flexDirection: 'row',
+  courseImageContainer: {
+    position: 'relative',
   },
   courseImage: {
-    width: 80,
-    height: 80,
-    borderRadius: 15,
-    marginRight: 16,
+    width: '100%',
+    height: 200,
+  },
+  placeholderImage: {
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  statusBadge: {
+    position: 'absolute',
+    top: 12,
+    right: 12,
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: 20,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+  },
+  statusText: {
+    fontSize: 12,
+    fontWeight: '600',
+  },
+  seriesBadge: {
+    position: 'absolute',
+    top: 12,
+    left: 12,
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: 20,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+  },
+  seriesText: {
+    fontSize: 12,
+    fontWeight: '600',
   },
   courseContent: {
-    flex: 1,
+    padding: 20,
   },
   courseHeader: {
     flexDirection: 'row',
@@ -377,15 +820,19 @@ const styles = StyleSheet.create({
     marginBottom: 12,
   },
   courseTitle: {
-    fontSize: 18,
+    fontSize: 20,
     fontWeight: 'bold',
     flex: 1,
     marginRight: 12,
-    lineHeight: 24,
+  },
+  courseMeta: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
   },
   levelBadge: {
-    paddingHorizontal: 12,
-    paddingVertical: 6,
+    paddingHorizontal: 8,
+    paddingVertical: 4,
     borderRadius: 12,
   },
   levelText: {
@@ -399,74 +846,88 @@ const styles = StyleSheet.create({
   },
   courseStats: {
     flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
+    flexWrap: 'wrap',
+    gap: 16,
     marginBottom: 16,
   },
   statItem: {
     flexDirection: 'row',
     alignItems: 'center',
+    gap: 6,
   },
-  statIcon: {
-    marginRight: 4,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  courseStat: {
+  statText: {
     fontSize: 12,
   },
-  coursePrice: {
-    fontSize: 18,
-    fontWeight: 'bold',
-  },
-  progressContainer: {
-    marginBottom: 16,
-  },
-  progressText: {
-    fontSize: 14,
-    marginBottom: 8,
-    fontWeight: '500',
-  },
-  progressBar: {
-    height: 6,
-    borderRadius: 3,
-    overflow: 'hidden',
-  },
-  progressFill: {
-    height: '100%',
-    borderRadius: 3,
-  },
-  actionContainer: {
-    marginTop: 8,
-  },
   actionButton: {
-    borderRadius: 12,
-    overflow: 'hidden',
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.2,
-    shadowRadius: 8,
-    elevation: 4,
-  },
-  buttonTouchable: {
-    paddingVertical: 12,
-    paddingHorizontal: 20,
+    flexDirection: 'row',
     alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 16,
+    paddingVertical: 12,
+    borderRadius: 12,
+    gap: 8,
   },
-  buttonText: {
-    fontSize: 16,
+  actionButtonText: {
+    fontSize: 14,
     fontWeight: '600',
+  },
+  levelFilterContainer: {
+    marginTop: 12,
+  },
+  levelFilterContent: {
+    paddingHorizontal: 20,
+    gap: 8,
+  },
+  levelFilterButton: {
+    paddingHorizontal: 16,
+    paddingVertical: 8,
+    borderRadius: 20,
+    borderWidth: 1,
+    marginRight: 8,
+  },
+  levelFilterText: {
+    fontSize: 14,
+    fontWeight: '500',
   },
   emptyState: {
     flex: 1,
-    justifyContent: 'center',
     alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 40,
     paddingVertical: 60,
   },
-  emptyStateText: {
-    fontSize: 16,
+  emptyTitle: {
+    fontSize: 24,
+    fontWeight: 'bold',
+    marginTop: 20,
+    marginBottom: 8,
     textAlign: 'center',
   },
+  emptySubtitle: {
+    fontSize: 16,
+    textAlign: 'center',
+    lineHeight: 22,
+    marginBottom: 24,
+  },
+  emptyActionButton: {
+    paddingHorizontal: 24,
+    paddingVertical: 12,
+    borderRadius: 12,
+  },
+  emptyActionText: {
+    fontSize: 16,
+    fontWeight: '600',
+  },
+  loadingContainer: {
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  loadingText: {
+    marginTop: 16,
+    fontSize: 16,
+    fontWeight: '500',
+  },
+  // Email modal styles removed - courses are now automatically fetched using authenticated user's email
 });
 
-export default CoursesScreen; 
+export default CoursesScreen;

@@ -3,13 +3,16 @@ import { createSlice, PayloadAction } from '@reduxjs/toolkit';
 interface User {
   id: string;
   email: string;
-  name: string;
-  isBlocked: boolean;
-  enrolledCourses: string[];
+  firstName: string;
+  lastName: string;
+  role: string;
+  isActive: boolean;
+  isFirstLogin?: boolean; // Add this field
 }
 
 interface AuthState {
   user: User | null;
+  token: string | null;
   isAuthenticated: boolean;
   isLoading: boolean;
   error: string | null;
@@ -17,6 +20,7 @@ interface AuthState {
 
 const initialState: AuthState = {
   user: null,
+  token: null,
   isAuthenticated: false,
   isLoading: false,
   error: null,
@@ -30,10 +34,11 @@ const authSlice = createSlice({
       state.isLoading = true;
       state.error = null;
     },
-    loginSuccess: (state, action: PayloadAction<User>) => {
+    loginSuccess: (state, action: PayloadAction<{ user: User; token: string }>) => {
       state.isLoading = false;
       state.isAuthenticated = true;
-      state.user = action.payload;
+      state.user = action.payload.user;
+      state.token = action.payload.token;
       state.error = null;
     },
     loginFailure: (state, action: PayloadAction<string>) => {
@@ -42,6 +47,7 @@ const authSlice = createSlice({
     },
     logout: (state) => {
       state.user = null;
+      state.token = null;
       state.isAuthenticated = false;
       state.error = null;
     },
@@ -53,6 +59,9 @@ const authSlice = createSlice({
         state.user = { ...state.user, ...action.payload };
       }
     },
+    setToken: (state, action: PayloadAction<string>) => {
+      state.token = action.payload;
+    },
   },
 });
 
@@ -63,5 +72,6 @@ export const {
   logout,
   clearError,
   updateUser,
+  setToken,
 } = authSlice.actions;
-export default authSlice.reducer; 
+export default authSlice.reducer;

@@ -1,10 +1,14 @@
-import React from 'react';
-import { View, Text, ScrollView, Alert, Switch, Image, TouchableOpacity, Dimensions } from 'react-native';
+import React, { useState, useEffect } from 'react';
+import { View, Text, ScrollView, Switch, Image, TouchableOpacity, Dimensions } from 'react-native';
 import { useDispatch, useSelector } from 'react-redux';
 import { RootState } from '../../store';
 import { logout } from '../../store/slices/authSlice';
 import { toggleTheme } from '../../store/slices/themeSlice';
 import Button from '../../components/common/Button';
+import FirstTimeProfileModal from '../../components/modals/FirstTimeProfileModal';
+import ProfileUpdateModal from '../../components/modals/ProfileUpdateModal';
+import Icon from 'react-native-vector-icons/MaterialIcons';
+import { useCustomDialog } from '../../hooks/useCustomDialog';
 
 const { width } = Dimensions.get('window');
 
@@ -13,16 +17,28 @@ const ProfileScreen: React.FC = () => {
   const theme = useSelector((state: RootState) => state.theme.theme);
   const { isDarkMode } = useSelector((state: RootState) => state.theme);
   const { user } = useSelector((state: RootState) => state.auth);
+  const { showDialog, DialogComponent } = useCustomDialog();
+  
+  const [showFirstTimeModal, setShowFirstTimeModal] = useState(false);
+  const [showUpdateProfileModal, setShowUpdateProfileModal] = useState(false);
+
+  // Check for first-time login
+  useEffect(() => {
+    if (user?.isFirstLogin) {
+      setShowFirstTimeModal(true);
+    }
+  }, [user?.isFirstLogin]);
 
   const handleLogout = () => {
-    Alert.alert(
-      'Logout',
-      'Are you sure you want to logout?',
-      [
-        { text: 'Cancel', style: 'cancel' },
+    showDialog({
+      type: 'info',
+      title: 'Logout',
+      message: 'Are you sure you want to logout?',
+      buttons: [
+        { text: 'Cancel' },
         { text: 'Logout', onPress: () => dispatch(logout()) },
       ]
-    );
+    });
   };
 
   const containerStyle = {
@@ -178,6 +194,25 @@ const ProfileScreen: React.FC = () => {
     fontWeight: '600',
   };
 
+  const updateProfileButtonStyle = {
+    backgroundColor: theme.colors.primary,
+    borderRadius: 15,
+    paddingVertical: theme.spacing.md,
+    marginBottom: theme.spacing.md,
+    shadowColor: theme.colors.primary,
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.3,
+    shadowRadius: 8,
+    elevation: 6,
+  };
+
+  const updateProfileButtonTextStyle = {
+    ...theme.typography.button,
+    color: theme.colors.background,
+    textAlign: 'center',
+    fontWeight: '600',
+  };
+
   return (
     <View style={containerStyle}>
       {/* Modern Header with Profile Image */}
@@ -190,39 +225,35 @@ const ProfileScreen: React.FC = () => {
             lineHeight: 100,
             fontWeight: 'bold',
           }}>
-            {user?.name?.charAt(0)?.toUpperCase() || 'U'}
+            {user?.firstName?.charAt(0)?.toUpperCase() || user?.lastName?.charAt(0)?.toUpperCase() || 'U'}
           </Text>
         </View>
-        <Text style={userNameStyle}>{user?.name || 'User Name'}</Text>
+        <Text style={userNameStyle}>
+          {user?.firstName && user?.lastName 
+            ? `${user.firstName} ${user.lastName}` 
+            : user?.firstName || user?.lastName || 'User Name'
+          }
+        </Text>
         <Text style={userEmailStyle}>{user?.email || 'user@example.com'}</Text>
       </View>
 
       <ScrollView contentContainerStyle={contentStyle} showsVerticalScrollIndicator={false}>
-        {/* Stats Cards */}
-        <View style={statsContainerStyle}>
-          <View style={statCardStyle}>
-            <Text style={statNumberStyle}>{user?.enrolledCourses?.length || 0}</Text>
-            <Text style={statLabelStyle}>Courses</Text>
-          </View>
-          <View style={statCardStyle}>
-            <Text style={statNumberStyle}>{user?.isBlocked ? 0 : 1}</Text>
-            <Text style={statLabelStyle}>Status</Text>
-          </View>
-          <View style={statCardStyle}>
-            <Text style={statNumberStyle}>85%</Text>
-            <Text style={statLabelStyle}>Progress</Text>
-          </View>
-        </View>
+       
 
         {/* Account Information */}
         <View style={sectionCardStyle}>
           <Text style={sectionTitleStyle}>Account Information</Text>
           <View style={infoRowStyle}>
-            <Text style={infoLabelStyle}>Full Name</Text>
-            <Text style={infoValueStyle}>{user?.name || 'Not provided'}</Text>
+            <Text style={infoLabelStyle}>Name</Text>
+            <Text style={infoValueStyle}>
+              {user?.firstName && user?.lastName 
+                ? `${user.firstName} ${user.lastName}` 
+                : user?.firstName || user?.lastName || 'Not provided'
+              }
+            </Text>
           </View>
           <View style={infoRowStyle}>
-            <Text style={infoLabelStyle}>Email Address</Text>
+            <Text style={infoLabelStyle}>Email</Text>
             <Text style={infoValueStyle}>{user?.email || 'Not provided'}</Text>
           </View>
           <View style={infoRowStyle}>
@@ -262,13 +293,38 @@ const ProfileScreen: React.FC = () => {
           </View>
         </View>
 
+        {/* Update Profile Button */}
+        <TouchableOpacity 
+          style={updateProfileButtonStyle} 
+          onPress={() => setShowUpdateProfileModal(true)}
+        >
+          <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center' }}>
+            <Icon name="edit" size={20} color={theme.colors.background} style={{ marginRight: 8 }} />
+            <Text style={updateProfileButtonTextStyle}>Update Profile</Text>
+          </View>
+        </TouchableOpacity>
+
         {/* Logout Button */}
         <TouchableOpacity style={logoutButtonStyle} onPress={handleLogout}>
           <Text style={logoutButtonTextStyle}>Sign Out</Text>
         </TouchableOpacity>
       </ScrollView>
+
+      {/* First Time Profile Modal */}
+      <FirstTimeProfileModal
+        visible={showFirstTimeModal}
+        onClose={() => setShowFirstTimeModal(false)}
+      />
+
+      {/* Update Profile Modal */}
+      <ProfileUpdateModal
+        visible={showUpdateProfileModal}
+        onClose={() => setShowUpdateProfileModal(false)}
+      />
+      
+      <DialogComponent />
     </View>
   );
 };
 
-export default ProfileScreen; 
+export default ProfileScreen;

@@ -1,28 +1,47 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   View,
   Text,
   StyleSheet,
   ScrollView,
-  Alert,
   KeyboardAvoidingView,
   Platform,
 } from 'react-native';
 import { useDispatch, useSelector } from 'react-redux';
-import { RootState } from '../../store';
-import { loginStart, loginSuccess, loginFailure } from '../../store/slices/authSlice';
+import { RootState, AppDispatch } from '../../store';
+import { loginUser, clearAuthError } from '../../store/actions/authActions';
 import Button from '../../components/common/Button';
 import Input from '../../components/common/Input';
+import { useCustomDialog } from '../../hooks/useCustomDialog';
 
 const LoginScreen: React.FC = () => {
-  const dispatch = useDispatch();
+  const dispatch = useDispatch<AppDispatch>();
   const theme = useSelector((state: RootState) => state.theme.theme);
   const { isLoading, error } = useSelector((state: RootState) => state.auth);
+  const { showDialog, DialogComponent } = useCustomDialog();
 
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [emailError, setEmailError] = useState('');
   const [passwordError, setPasswordError] = useState('');
+
+  // Handle blocked user errors with dialog
+  useEffect(() => {
+    if (error && (error.includes('currently inactive') || error.includes('blocked') || error.includes('USER_BLOCKED'))) {
+      showDialog({
+        title: 'Account Blocked',
+        message: 'Your account has been blocked. Please contact support for assistance.',
+        buttons: [
+          {
+            text: 'OK',
+            onPress: () => {
+              dispatch(clearAuthError());
+            }
+          }
+        ]
+      });
+    }
+  }, [error, showDialog, dispatch]);
 
   const validateEmail = (email: string) => {
     const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -56,34 +75,19 @@ const LoginScreen: React.FC = () => {
   const handleLogin = async () => {
     if (!validateForm()) return;
 
-    dispatch(loginStart());
+    // Clear any previous errors
+    dispatch(clearAuthError());
 
-    try {
-      // TODO: Replace with actual API call
-      // Simulating API call
-      await new Promise(resolve => setTimeout(resolve, 1000));
-
-      // Mock user data - replace with actual API response
-      const mockUser = {
-        id: '1',
-        email: email,
-        name: 'John Doe',
-        isBlocked: false,
-        enrolledCourses: [],
-      };
-
-      dispatch(loginSuccess(mockUser));
-    } catch (error) {
-      dispatch(loginFailure('Login failed. Please try again.'));
-    }
+    // Dispatch login action
+    dispatch(loginUser(email, password));
   };
 
   const handleForgotPassword = () => {
-    Alert.alert(
-      'Forgot Password',
-      'Please contact the admin to reset your password.',
-      [{ text: 'OK' }]
-    );
+    showDialog({
+      title: 'Forgot Password',
+      message: 'Please contact the admin to reset your password.',
+      buttons: [{ text: 'OK' }]
+    });
   };
 
   const containerStyle = {
@@ -105,16 +109,18 @@ const LoginScreen: React.FC = () => {
     ...theme.typography.h1,
     color: theme.colors.text,
     marginBottom: theme.spacing.sm,
+    fontWeight: theme.typography.h1.fontWeight as any,
   };
 
   const subtitleStyle = {
     ...theme.typography.body1,
     color: theme.colors.textSecondary,
+    fontWeight: theme.typography.body1.fontWeight as any,
   };
 
   const formStyle = {
     flex: 1,
-    justifyContent: 'center',
+    justifyContent: 'center' as const,
   };
 
   const footerStyle = {
@@ -124,75 +130,77 @@ const LoginScreen: React.FC = () => {
   const footerTextStyle = {
     ...theme.typography.body2,
     color: theme.colors.textSecondary,
-    textAlign: 'center',
+    textAlign: 'center' as const,
     marginBottom: theme.spacing.sm,
+    fontWeight: theme.typography.body2.fontWeight as any,
   };
 
   return (
-    <KeyboardAvoidingView
-      style={containerStyle}
-      behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
-    >
-      <ScrollView
-        contentContainerStyle={contentStyle}
-        showsVerticalScrollIndicator={false}
+    <>
+      <KeyboardAvoidingView
+        style={containerStyle}
+        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
       >
-        <View style={headerStyle}>
-          <Text style={titleStyle}>Welcome Back</Text>
-          <Text style={subtitleStyle}>
-            Sign in to continue your car detailing journey
-          </Text>
-        </View>
-
-        <View style={formStyle}>
-          <Input
-            label="Email"
-            placeholder="Enter your email"
-            value={email}
-            onChangeText={setEmail}
-            error={emailError}
-            keyboardType="email-address"
-            autoCapitalize="none"
-          />
-
-          <Input
-            label="Password"
-            placeholder="Enter your password"
-            value={password}
-            onChangeText={setPassword}
-            secureTextEntry
-            error={passwordError}
-          />
-
-          {error && (
-            <Text style={{ color: theme.colors.error, marginBottom: theme.spacing.md }}>
-              {error}
+        <ScrollView
+          contentContainerStyle={contentStyle}
+          showsVerticalScrollIndicator={false}
+        >
+          <View style={headerStyle}>
+            <Text style={titleStyle}>Welcome Back</Text>
+            <Text style={subtitleStyle}>
+              Sign in to continue your car detailing journey
             </Text>
-          )}
+          </View>
 
-          <Button
-            title="Sign In"
-            onPress={handleLogin}
-            loading={isLoading}
-            style={{ marginBottom: theme.spacing.md }}
-          />
+          <View style={formStyle}>
+            <Input
+              label="Email"
+              placeholder="Enter your email"
+              value={email}
+              onChangeText={setEmail}
+              error={emailError}
+            />
 
-          <Button
-            title="Forgot Password?"
-            onPress={handleForgotPassword}
-            variant="ghost"
-            size="small"
-          />
-        </View>
+            <Input
+              label="Password"
+              placeholder="Enter your password"
+              value={password}
+              onChangeText={setPassword}
+              secureTextEntry
+              error={passwordError}
+            />
 
-        <View style={footerStyle}>
-          <Text style={footerTextStyle}>
-            Don't have an account? Contact admin for registration.
-          </Text>
-        </View>
-      </ScrollView>
-    </KeyboardAvoidingView>
-  );
+            {error && !error.includes('currently inactive') && !error.includes('blocked') && !error.includes('USER_BLOCKED') && (
+              <Text style={{ color: theme.colors.error, marginBottom: theme.spacing.md }}>
+                {error}
+              </Text>
+            )}
+
+            <Button
+              title="Sign In"
+              onPress={handleLogin}
+              loading={isLoading}
+              style={{ marginBottom: theme.spacing.md }}
+            />
+
+            <Button
+              title="Forgot Password?"
+              onPress={handleForgotPassword}
+              variant="ghost"
+              size="small"
+            />
+          </View>
+
+          <View style={footerStyle}>
+            <Text style={footerTextStyle}>
+              Don't have an account? Contact admin for registration.
+            </Text>
+          </View>
+        </ScrollView>
+      </KeyboardAvoidingView>
+      <DialogComponent />
+    </>
+    );
 };
 
-export default LoginScreen; 
+export default LoginScreen;
